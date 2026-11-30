@@ -22,6 +22,15 @@ the server. The MCP process uses the same `ACCESSFLOW_DATABASE_URL` as the API.
 
 ## Troubleshooting
 
+### Liveness and readiness incident
+
+If the AccessFlow API is reachable but customers get HTTP 503, compare the
+liveness endpoint `/health` with the readiness endpoint `/ready`. A health
+check at 200 and readiness at 503 means the API process is alive and its
+database check is failing. Check PostgreSQL connectivity and recent deployment
+configuration. Use the request ID to find the corresponding readiness event
+in the structured logs. A successful readiness probe confirms recovery.
+
 ### `No module named pytest`
 
 The virtual environment is not active. In PowerShell, temporarily allow the
