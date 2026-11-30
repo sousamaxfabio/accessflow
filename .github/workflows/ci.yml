@@ -60,14 +60,22 @@ jobs:
       - name: Check runtime user and start API
         run: |
           test "$(docker image inspect --format '{{.Config.User}}' "$IMAGE")" = accessflow
-          docker run --detach --name "$CONTAINER" --env ACCESSFLOW_DATABASE_URL=sqlite:////tmp/accessflow-ci.db --publish 127.0.0.1::8000 "$IMAGE"
+          docker run --detach --name "$CONTAINER" \
+            --env ACCESSFLOW_DATABASE_URL=sqlite:////tmp/accessflow-ci.db \
+            --mount "type=bind,source=$PWD/scripts,target=/app/scripts,readonly" \
+            --publish 127.0.0.1::8000 "$IMAGE"
 
       - name: Check API health over HTTP
+        id: health
         run: |
           address="$(docker port "$CONTAINER" 8000/tcp)"
           curl --noproxy '*' --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 1 --retry-max-time 20 --max-time 3 "http://$address/health" --output health.json
           python -c 'import json; assert json.load(open("health.json")) == {"status": "healthy"}'
           docker image inspect --format '{{.Id}}' "$IMAGE" > image-id.txt
+
+      - name: Verify onboarding approvals
+        id: approval
+        run: docker exec "$CONTAINER" python -m scripts.demo_approval | tee approval-check.txt
 
       - name: Print container logs on failure
         if: failure()
@@ -76,13 +84,64 @@ jobs:
             docker logs "$CONTAINER"
           fi
 
-      - name: Upload smoke-test evidence
+      - name: Write bilingual onboarding handoff
+        if: ${{ !cancelled() }}
+        env:
+          HEALTH_OUTCOME: ${{ steps.health.outcome }}
+          APPROVAL_OUTCOME: ${{ steps.approval.outcome }}
+        run: |
+          if [ "$HEALTH_OUTCOME" = success ] && [ "$APPROVAL_OUTCOME" = success ]; then
+            status_en="Ready for go-live review"
+            status_es="Listo para la revisión previa a la puesta en marcha"
+            next_en="Confirm the customer's reviewers and obtain sign-off before launch."
+            next_es="Confirma quién revisará las solicitudes y obtén la aprobación antes del lanzamiento."
+          elif [ "$HEALTH_OUTCOME" != success ]; then
+            status_en="Blocked"
+            status_es="Bloqueado"
+            next_en="Check the first failing build, startup, or health step and review the container logs."
+            next_es="Revisa el primer fallo de compilación, inicio o disponibilidad y consulta los registros del contenedor."
+          else
+            status_en="Blocked"
+            status_es="Bloqueado"
+            next_en="Check the approval output for the first failed permission or audit check. Rerun after correcting it."
+            next_es="Identifica en el resultado de la prueba el primer fallo de permisos o auditoría. Corrígelo y vuelve a ejecutar la prueba."
+          fi
+
+          report="onboarding-handoff.md"
+          cat > "$report" <<EOF
+          # AccessFlow go-live handoff / Entrega para la puesta en marcha
+
+          **English:** $status_en
+
+          $next_en
+
+          **Español:** $status_es
+
+          $next_es
+
+          | Technical check / Comprobación técnica | CI outcome / Resultado de CI |
+          | --- | --- |
+          | API health / Disponibilidad de la API | $HEALTH_OUTCOME |
+          | Approval and audit / Aprobación y auditoría | $APPROVAL_OUTCOME |
+
+          [CI run / Ejecución de CI]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)
+
+          Demo data and simulated provisioning. Customer acceptance still requires human sign-off.
+
+          Datos de demostración y aprovisionamiento simulado. La aceptación del cliente requiere aprobación humana.
+          EOF
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload onboarding handoff and technical evidence
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: accessflow-container-check
           path: |
+            onboarding-handoff.md
             health.json
             image-id.txt
+            approval-check.txt
           if-no-files-found: error
           retention-days: 14
 

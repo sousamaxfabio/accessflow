@@ -275,10 +275,28 @@ for this workflow because its input includes a bearer token.
 
 ## Tests
 
+### Customer onboarding demo
+
+AccessFlow includes a fictional customer go-live rehearsal. The delivery
+pipeline checks that the container responds and runs the approval demo against
+that same container. The demo verifies that the reviewer can approve, the
+auditor can read the audit history, and unauthorized callers cannot approve.
+
+Open the **Actions** run summary for the English and Spanish handoff. It shows
+the technical outcome and the next action for a successful or blocked launch
+review. The `accessflow-container-check` artifact contains the handoff and any
+available supporting outputs. If the Python checks fail, the container job is
+skipped and the Python job log identifies the blocker.
+
+The report covers a simulated launch using fictional data. It provides
+technical evidence for human review before go-live.
+
+### Local and CI checks
+
 On pushes and pull requests, the Docker job waits for the Python checks.
 It builds the image, verifies the configured non-root user, starts the API
 with temporary SQLite storage, and checks `GET /health`. It uploads the
-response and image ID as the `accessflow-container-check` Actions artifact.
+response, image ID, and permission checks alongside the bilingual handoff.
 If the check fails, open the failing step and the container logs in the run.
 
 Tags beginning with `v` also package the tested image as an Actions artifact.
