@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: accessflow-settings
+data:
+  ACCESSFLOW_DATABASE_URL: sqlite:////data/accessflow.db
+  ACCESSFLOW_LOG_LEVEL: INFO

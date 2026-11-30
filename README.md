@@ -303,6 +303,29 @@ for this workflow because its input includes a bearer token.
 
 ## Tests
 
+### Kubernetes rollout and rollback lab
+
+The [Kubernetes manifests](deployment/kubernetes/) run AccessFlow in a
+disposable kind namespace. The lab verifies the Service from inside the
+cluster, changes the readiness path to a missing route, captures the
+resulting `404` probe events, and rolls back the Deployment. A healthy Pod
+continues serving during the deliberately blocked rollout. GitHub Actions
+saves the probe results, Pod snapshot, rollout log, and events as
+`accessflow-kubernetes-evidence`.
+
+To reproduce on Linux or WSL with Docker, kind, kubectl, and Python 3:
+
+```bash
+kind create cluster --name accessflow
+bash scripts/rehearse_kubernetes.sh accessflow
+```
+
+The script scopes all changes to its temporary namespace and deletes that
+namespace on exit. The Service is cluster-internal. SQLite uses an
+`emptyDir` volume, so this rehearsal has no persistent customer data.
+The lab generates disposable secrets at runtime. A production deployment
+would use managed persistent storage and its own secret management.
+
 ### Deployment and incident recovery rehearsal
 
 The GitHub Actions deployment job runs the API and PostgreSQL in Docker

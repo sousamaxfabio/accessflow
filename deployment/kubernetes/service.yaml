@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: accessflow
+spec:
+  type: ClusterIP
+  selector:
+    app: accessflow
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
