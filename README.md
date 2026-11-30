@@ -210,6 +210,7 @@ retry, timeout, rate-limit, and error-mapping behaviour.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | Health check |
+| GET | `/ready` | Check database readiness. Returns `503` if the database is unavailable. |
 | POST | `/auth/token` | Exchange client credentials for a short-lived JWT |
 | GET | `/access-requests/pending` | List pending approvals; requires `pending:read` |
 | POST | `/access-requests/{id}/decision` | Approve or reject access; requires `approval:write` |
@@ -274,6 +275,40 @@ and body. Use HTTPS outside a local lab and keep execution data saving disabled
 for this workflow because its input includes a bearer token.
 
 ## Tests
+
+### Deployment and incident recovery rehearsal
+
+The GitHub Actions deployment job runs the API and PostgreSQL in Docker
+Compose using disposable credentials and a temporary project volume. It runs
+Alembic before startup, checks `/ready`, stops PostgreSQL, verifies that
+`/health` stays at `200` while `/ready` reports `503`, then restarts PostgreSQL
+and verifies `/ready` returns to `200`. The job checks the structured logs using
+the probe request IDs and uploads the results as `accessflow-deployment-evidence`.
+
+To reproduce on Linux or WSL with Docker Compose, Python 3, and curl:
+
+```bash
+bash scripts/rehearse_deployment.sh /tmp/accessflow-deployment-evidence
+```
+
+The script tears down only its own temporary Compose project at exit. This is
+a local cloud deployment rehearsal, also verified in CI. No Azure resources
+are provisioned by the repository.
+
+**Azure mapping:** Run the API image in Azure Container Apps and use Azure
+Database for PostgreSQL for data. Supply the connection string and signing
+secrets through secret references. Route HTTPS ingress to container port
+8000, use `/health` for liveness and `/ready` for readiness, and run migrations
+as a controlled release step. For production, validate TLS to PostgreSQL and
+scope database and registry access. [Health probes](https://learn.microsoft.com/en-us/azure/container-apps/health-probes)
+
+**Triage order:** Check revision or container status, then ingress and the
+target port, then compare liveness with readiness. Use the request ID to
+locate the failed request in application logs. If a new revision causes the
+incident, route traffic back to a healthy revision after confirming database
+schema compatibility. This lab verifies database recovery. Azure revision
+rollback is documented here as the cloud counterpart.
+[Revision management](https://learn.microsoft.com/en-us/azure/container-apps/revisions)
 
 ### Microsoft identity operations lab
 

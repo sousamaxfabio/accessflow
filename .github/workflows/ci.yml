@@ -37,6 +37,25 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
+  deployment-rehearsal:
+    name: Rehearse PostgreSQL deployment and recovery
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise the live deployment
+        run: bash scripts/rehearse_deployment.sh
+      - name: Upload probe and log evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: accessflow-deployment-evidence
+          path: deployment-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
   identity-lab:
     name: Test PowerShell identity lab
     runs-on: ubuntu-latest

@@ -3,6 +3,8 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Response, status
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.auth_dependencies import require_permission
@@ -79,6 +81,18 @@ app.include_router(github_router)
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "healthy"}
+
+
+@app.get("/ready", responses={503: {"description": "Database unavailable"}})
+def readiness(session: Annotated[Session, Depends(get_db)]) -> dict[str, str]:
+    try:
+        session.execute(text("SELECT 1"))
+    except SQLAlchemyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable",
+        ) from error
+    return {"status": "ready"}
 
 
 @app.post(
