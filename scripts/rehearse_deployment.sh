@@ -12,6 +12,7 @@ export REHEARSAL_REVIEWER_KEY="$(python3 -c 'import secrets; print(secrets.token
 export REHEARSAL_AUDITOR_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 export REHEARSAL_JWT_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 compose=(docker compose --env-file /dev/null --file "$root/deployment/compose.rehearsal.yml" --project-name "$project")
+backup=""
 
 cleanup() {
   result=$?
@@ -21,6 +22,9 @@ cleanup() {
   fi
   # The randomly named Compose project and volume belong to this rehearsal.
   "${compose[@]}" down --volumes || result=1
+  if [[ -n "$backup" ]]; then
+    rm -f -- "$backup" || result=1
+  fi
   exit "$result"
 }
 trap cleanup EXIT
@@ -67,6 +71,35 @@ assert report["mcp_observation"] == {"health": 200, "ready": 503}
 "${compose[@]}" start db
 wait_for_readiness
 probe recovered /ready 200
+
+# Create a fictional request through the API so both request and audit rows exist.
+curl --noproxy '*' --fail --silent --show-error --max-time 10 \
+  --header 'Content-Type: application/json' \
+  --data '{"event_id":"backup-demo-001","employee_id":"EMP-9001","employee_name":"Fictional Employee","department":"engineering","action":"onboard","target_role":"automation_engineer","requested_by":"demo@example.test","reason":"Verify PostgreSQL backup and restore"}' \
+  "$base_url/access-requests" > /dev/null
+
+backup="$(mktemp)"
+"${compose[@]}" exec -T db pg_dump -U accessflow -d accessflow --format=custom --no-owner --no-acl > "$backup"
+test -s "$backup"
+"${compose[@]}" exec -T db createdb -U accessflow accessflow_restore
+"${compose[@]}" exec -T db pg_restore -U accessflow -d accessflow_restore --exit-on-error --no-owner --no-acl < "$backup"
+
+snapshot() {
+  "${compose[@]}" exec -T db psql -X -U accessflow -d "$1" -v ON_ERROR_STOP=1 -At <<'SQL'
+SELECT r.status || '|' || string_agg(e.event_type, ',' ORDER BY e.id)
+FROM access_requests r
+JOIN audit_events e ON e.request_id = r.id
+WHERE r.event_id = 'backup-demo-001'
+GROUP BY r.id, r.status;
+SQL
+}
+
+source_state="$(snapshot accessflow)"
+restored_state="$(snapshot accessflow_restore)"
+[[ "$source_state" = 'pending_approval|request_submitted,policy_evaluated,approval_requested' ]]
+[[ "$restored_state" = "$source_state" ]]
+printf 'source\t%s\nrestored\t%s\n' "$source_state" "$restored_state" |
+  tee "$output_dir/backup-restore.tsv"
 
 # Extract only this rehearsal's explicitly identified /ready request events.
 "${compose[@]}" logs --no-color --no-log-prefix api |

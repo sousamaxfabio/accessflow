@@ -213,11 +213,17 @@ jobs:
           retention-days: 14
 
       - name: Package image for a version tag
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: >-
+          startsWith(github.ref, 'refs/tags/v') ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          contains(github.event.head_commit.message, '[portfolio release]'))
         run: docker save "$IMAGE" | gzip -c > accessflow-image.tar.gz
 
       - name: Upload versioned image archive
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: >-
+          startsWith(github.ref, 'refs/tags/v') ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          contains(github.event.head_commit.message, '[portfolio release]'))
         uses: actions/upload-artifact@v4
         with:
           name: accessflow-image
@@ -225,3 +231,57 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
+
+  portfolio-release:
+    name: Publish verified portfolio release
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      contains(github.event.head_commit.message, '[portfolio release]')
+    needs: [container, deployment-rehearsal, identity-lab, kubernetes-lab]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: accessflow-portfolio-release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: accessflow-image
+      - name: Verify the downloaded image in a clean runner
+        run: |
+          docker load --input accessflow-image.tar.gz
+          docker run --detach --name accessflow-release-check \
+            --env ACCESSFLOW_DATABASE_URL=sqlite:////tmp/accessflow-release.db \
+            --publish 127.0.0.1::8000 "accessflow:$GITHUB_SHA"
+          address="$(docker port accessflow-release-check 8000/tcp)"
+          curl --noproxy '*' --fail --silent --show-error --retry 15 --retry-all-errors \
+            --retry-delay 1 --retry-max-time 20 --max-time 3 "http://$address/ready" --output release-ready.json
+          python -c 'import json; assert json.load(open("release-ready.json")) == {"status": "ready"}'
+          sha256sum accessflow-image.tar.gz > SHA256SUMS
+      - name: Publish release and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(tr -d '\r\n' < deployment/release-version.txt)"
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            printf 'Release %s already exists. Create a new version to publish again.\n' "$version"
+            exit 0
+          fi
+          if git ls-remote --exit-code --refs origin "refs/tags/$version" > /dev/null; then
+            printf 'Tag %s already exists without a release. Use a new version.\n' "$version" >&2
+            exit 1
+          fi
+          printf -v notes 'Includes the CI-tested Linux container image and its SHA-256 checksum. Load with `docker load -i accessflow-image.tar.gz`. Image tag: `accessflow:%s`. The [verified CI run](%s/%s/actions/runs/%s) covers a PostgreSQL backup restore, deployment recovery, and Kubernetes rollback. This is a portfolio release with simulated SaaS provisioning.' \
+            "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          gh release create "$version" accessflow-image.tar.gz SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "AccessFlow $version — verified portfolio release" \
+            --notes "$notes"

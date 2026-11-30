@@ -335,6 +335,12 @@ Alembic before startup, checks `/ready`, stops PostgreSQL, verifies that
 and verifies `/ready` returns to `200`. The job checks the structured logs using
 the probe request IDs and uploads the results as `accessflow-deployment-evidence`.
 
+The same job creates one fictional access request, exports a custom-format
+PostgreSQL backup, restores it into a separate empty database, and compares
+the request status and ordered audit events. The uploaded
+`backup-restore.tsv` contains the comparison. The temporary dump is removed
+after the rehearsal. The source database is never replaced by the restore.
+
 To reproduce on Linux or WSL with Docker Compose, Python 3, and curl:
 
 ```bash
@@ -425,6 +431,29 @@ python -m pytest -q
 ```
 
 The suite covers validation, trust boundaries, RBAC completeness, JWT creation and validation, token expiry, client authentication, permission enforcement, 401 and 403 responses, authenticated approval identity, idempotency, approval state transitions, rejection, audit history, offboarding, adapters, API behaviour, MCP query validation, GitHub authentication headers, pagination, retries, timeouts, rate limits, and mocked external failures.
+
+## Verified portfolio release
+
+The [release page](https://github.com/sousamaxfabio/accessflow/releases) provides
+the tested Linux image archive and `SHA256SUMS`. Verify the archive with
+`sha256sum -c SHA256SUMS` on Linux, or compare the output of
+`Get-FileHash accessflow-image.tar.gz -Algorithm SHA256` on Windows.
+Then run `docker load -i accessflow-image.tar.gz`. Substitute the image tag
+from the release notes into this loopback-only demo command:
+
+```bash
+docker run --rm -p 127.0.0.1:8000:8000 -e ACCESSFLOW_DATABASE_URL=sqlite:////tmp/accessflow.db accessflow:REPLACE_WITH_COMMIT_SHA
+```
+
+Visit [the local readiness endpoint](http://127.0.0.1:8000/ready). The release
+job independently loads the archive and verifies readiness on a clean runner
+before publishing it. The demo uses disposable data and local credentials.
+
+To publish a new portfolio version, update the API version and
+`deployment/release-version.txt`. Include `[portfolio release]` in the
+commit message of the push to `main`. Publishing waits for the container,
+deployment, identity, and Kubernetes checks. The release is a reproducible lab
+with simulated SaaS provisioning and does not certify a production environment.
 
 ## Documentation
 
