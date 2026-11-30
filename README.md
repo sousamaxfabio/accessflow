@@ -275,6 +275,34 @@ for this workflow because its input includes a bearer token.
 
 ## Tests
 
+### Microsoft identity operations lab
+
+The PowerShell lab uses fictional identity snapshots to plan employee
+onboarding, role changes, and offboarding. Run it with PowerShell 7 from the
+repository root:
+
+```powershell
+pwsh -NoProfile -File identity-lab/Plan-IdentityChanges.ps1
+```
+
+| Case | What the plan proposes |
+|---|---|
+| Joiner | Create a disabled account, add the support groups, then enable sign-in. |
+| Mover | Remove old support access, keep the shared staff group, and flag the restricted finance addition for review. |
+| Leaver | Flag the case for review. Propose disabling sign-in before removing managed groups. |
+| No change | Leave memberships as they are when they already match the policy. |
+
+The planner lists memberships outside its scope for manual follow-up. Each
+record includes the policy version, reasons for review, and a count of proposed
+actions. Use `-InputPath` to try another JSON file with the same shape as
+[the demo data](identity-lab/demo-requests.json).
+
+The lab uses no tenant, credentials, or Graph calls. The audit output records
+the plan with `changes_applied: false`. Production operators would also validate
+the HR event, review out-of-scope access, and handle session revocation and
+retention before closing an offboarding case. The Actions job runs
+`identity-lab/Test-IdentityLab.ps1` and uploads the demo output.
+
 ### Customer onboarding demo
 
 AccessFlow includes a fictional customer go-live rehearsal. The delivery

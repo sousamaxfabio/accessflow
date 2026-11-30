@@ -37,6 +37,30 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
+  identity-lab:
+    name: Test PowerShell identity lab
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify lifecycle plans
+        shell: pwsh
+        run: ./identity-lab/Test-IdentityLab.ps1
+
+      - name: Generate fictional audit plans
+        shell: pwsh
+        run: ./identity-lab/Plan-IdentityChanges.ps1 | Set-Content -LiteralPath identity-plans.json
+
+      - name: Upload identity plans
+        uses: actions/upload-artifact@v4
+        with:
+          name: identity-operations-plans
+          path: identity-plans.json
+          if-no-files-found: error
+          retention-days: 14
+
   container:
     name: Build and smoke-test container
     needs: test

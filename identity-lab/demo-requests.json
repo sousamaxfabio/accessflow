@@ -1,0 +1,33 @@
+[
+  {
+    "request_id": "JML-001",
+    "employee_id": "EMP-101",
+    "lifecycle": "joiner",
+    "account_state": "absent",
+    "current_groups": [],
+    "target_role": "support"
+  },
+  {
+    "request_id": "JML-002",
+    "employee_id": "EMP-102",
+    "lifecycle": "mover",
+    "account_state": "enabled",
+    "current_groups": ["m365-staff", "teams-support", "customer-training"],
+    "target_role": "finance"
+  },
+  {
+    "request_id": "JML-003",
+    "employee_id": "EMP-103",
+    "lifecycle": "leaver",
+    "account_state": "enabled",
+    "current_groups": ["m365-staff", "teams-support", "external-partners"]
+  },
+  {
+    "request_id": "JML-004",
+    "employee_id": "EMP-104",
+    "lifecycle": "mover",
+    "account_state": "enabled",
+    "current_groups": ["m365-staff", "teams-support"],
+    "target_role": "support"
+  }
+]
