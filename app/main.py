@@ -62,7 +62,7 @@ logger = configure_logging(get_settings().log_level)
 
 app = FastAPI(
     title="AccessFlow API",
-    version="1.2.0",
+    version="1.3.0",
     description=(
         "Human-approved, policy-driven SaaS access orchestration with "
         "idempotency, JWT authorization and audit history."
