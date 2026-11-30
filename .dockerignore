@@ -1,6 +1,7 @@
 .git
 .github
 .venv
+.venv313
 __pycache__
 .pytest_cache
 .tmp-pip
@@ -8,4 +9,5 @@ __pycache__
 *.sqlite
 *.sqlite3
 .env
+.env.*
 tests
