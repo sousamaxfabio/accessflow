@@ -3,6 +3,7 @@ from collections.abc import Generator
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -95,6 +96,25 @@ def test_non_sensitive_request_completes_automatically(
     assert len(detail["policy"]) == 3
     assert len(detail["execution_results"]) == 3
     assert all(result["status"] == "success" for result in detail["execution_results"])
+
+
+def test_ready_when_database_responds(client: TestClient):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready"}
+
+
+def test_database_failure_affects_readiness_but_not_liveness(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    def fail_query(*_args, **_kwargs):
+        raise OperationalError(None, None, RuntimeError("internal database details"))
+
+    monkeypatch.setattr(Session, "execute", fail_query)
+    response = client.get("/ready")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Database unavailable"}
+    assert client.get("/health").status_code == 200
 
 
 def test_duplicate_event_returns_original_request(
