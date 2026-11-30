@@ -67,7 +67,8 @@ the state machine.
 - Structured JSON logs include request correlation IDs and durations.
 - Ruff enforces linting and formatting locally and in GitHub Actions.
 - GitHub Actions checks code quality, compiles the code, applies the migration,
-  and runs tests.
+  and runs tests. It then builds the Docker image and verifies a live HTTP
+  response from the container.
 
 ## Role examples
 
@@ -273,6 +274,18 @@ and body. Use HTTPS outside a local lab and keep execution data saving disabled
 for this workflow because its input includes a bearer token.
 
 ## Tests
+
+On pushes and pull requests, the Docker job waits for the Python checks.
+It builds the image, verifies the configured non-root user, starts the API
+with temporary SQLite storage, and checks `GET /health`. It uploads the
+response and image ID as the `accessflow-container-check` Actions artifact.
+If the check fails, open the failing step and the container logs in the run.
+
+Tags beginning with `v` also package the tested image as an Actions artifact.
+After downloading and extracting the artifact ZIP, import the image with
+`docker load -i accessflow-image.tar.gz`. The archive retains the tag
+`accessflow:<commit-sha>` shown in the Actions run. This workflow builds and
+packages the image for delivery. Deployment is a separate operation.
 
 ```powershell
 python -m ruff check .
