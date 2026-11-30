@@ -69,6 +69,16 @@ class AccessRequestCreate(BaseModel):
         return self
 
 
+class ApprovalDecisionSubmit(BaseModel):
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        extra="forbid",
+    )
+
+    decision: ApprovalDecision
+    comments: str = Field(min_length=3, max_length=500)
+
+
 class ApprovalDecisionCreate(BaseModel):
     model_config = ConfigDict(
         str_strip_whitespace=True,
