@@ -227,6 +227,7 @@ retry, timeout, rate-limit, and error-mapping behaviour.
 
 The MCP server uses the official Python SDK v2 and exposes:
 
+- `get_service_readiness`
 - `get_access_request`
 - `list_pending_approvals`
 - `explain_role_access`
@@ -256,6 +257,32 @@ mcp dev mcp_server.py
 
 No MCP operation can approve requests or alter access. See
 [`docs/security.md`](docs/security.md).
+
+### Read-only operations assistant
+
+The assistant searches approved sections of the local troubleshooting runbook.
+It returns a citation and separates its guidance from any observed HTTP status.
+Try it from the repository root:
+
+```powershell
+python -m scripts.ops_assistant "The API is reachable but readiness returns HTTP 503. What should I check?"
+```
+
+Add `--live` to allow the predefined MCP tool to read `/health` and `/ready`
+from the local API on port 8000. Set `ACCESSFLOW_OPS_API_PORT` if using another
+local port. The assistant calls the MCP server through the SDK's in-process
+transport. It cannot issue approval or deployment actions.
+
+The default works without an AI provider. With a valid `OPENAI_API_KEY`,
+`--model <model-id>` opts into remote section selection using structured
+outputs. This sends the question and matched runbook excerpts to the provider.
+Use public or fictional data. The model can select one retrieved section or
+abstain. The application renders the corresponding approved guidance and
+validates the selection. Backend errors yield an insufficient-evidence result.
+Automated tests use a simulated model response.
+
+GitHub runs the assistant during the rehearsal's real PostgreSQL outage and
+includes `assistant-incident.json` in the deployment evidence artifact.
 
 ## n8n
 

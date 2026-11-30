@@ -16,6 +16,9 @@ services:
   api:
     build:
       context: ..
+    volumes:
+      - ../scripts:/app/scripts:ro
+      - ../docs:/app/docs:ro
     environment:
       ACCESSFLOW_DATABASE_URL: postgresql+psycopg://accessflow:${REHEARSAL_DB_PASSWORD:?required}@db:5432/accessflow?connect_timeout=3
       ACCESSFLOW_APPROVAL_API_KEY: ${REHEARSAL_REVIEWER_KEY:?required}

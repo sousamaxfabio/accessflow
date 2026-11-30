@@ -52,6 +52,18 @@ probe deployed /ready 200
 probe incident /health 200
 probe incident /ready 503
 
+"${compose[@]}" exec -T api python -m scripts.ops_assistant \
+  --live 'The API is reachable but readiness returns HTTP 503. What should I check?' \
+  | tee "$output_dir/assistant-incident.json"
+python3 -c '
+import json, sys
+
+report = json.load(sys.stdin)
+assert report["status"] == "grounded"
+assert report["citation"].endswith("#liveness-and-readiness-incident")
+assert report["mcp_observation"] == {"health": 200, "ready": 503}
+' < "$output_dir/assistant-incident.json"
+
 "${compose[@]}" start db
 wait_for_readiness
 probe recovered /ready 200

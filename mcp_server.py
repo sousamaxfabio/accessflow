@@ -1,6 +1,7 @@
 import json
 import os
 
+import httpx
 from mcp.server import MCPServer
 
 from app.database import SessionLocal, init_database
@@ -11,6 +12,24 @@ from app.mcp_queries import (
 )
 
 mcp = MCPServer("AccessFlow Read-Only")
+
+
+@mcp.tool()
+def get_service_readiness() -> dict[str, int | None]:
+    """Read HTTP status codes from the local AccessFlow health probes."""
+    port = int(os.getenv("ACCESSFLOW_OPS_API_PORT", "8000"))
+    if not 1 <= port <= 65535:
+        raise ValueError("The local service port must be between 1 and 65535.")
+    statuses: dict[str, int | None] = {}
+    with httpx.Client(
+        base_url=f"http://127.0.0.1:{port}", timeout=5, trust_env=False
+    ) as client:
+        for check in ("health", "ready"):
+            try:
+                statuses[check] = client.get(f"/{check}").status_code
+            except httpx.RequestError:
+                statuses[check] = None
+    return statuses
 
 
 @mcp.tool()

@@ -32,6 +32,7 @@ def test_mcp_exposes_only_the_intended_read_only_tools():
             return {tool.name for tool in result.tools}
 
     assert asyncio.run(list_tool_names()) == {
+        "get_service_readiness",
         "get_access_request",
         "list_pending_approvals",
         "explain_role_access",
