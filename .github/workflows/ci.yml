@@ -65,7 +65,7 @@ jobs:
       - name: Check API health over HTTP
         run: |
           address="$(docker port "$CONTAINER" 8000/tcp)"
-          curl --noproxy '*' --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 --max-time 3 "http://$address/health" --output health.json
+          curl --noproxy '*' --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 1 --retry-max-time 20 --max-time 3 "http://$address/health" --output health.json
           python -c 'import json; assert json.load(open("health.json")) == {"status": "healthy"}'
           docker image inspect --format '{{.Id}}' "$IMAGE" > image-id.txt
 
