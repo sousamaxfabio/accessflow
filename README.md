@@ -51,6 +51,8 @@ the state machine.
 - Strict Pydantic models reject malformed and system-controlled input.
 - Default-deny RBAC covers five employee roles and four applications.
 - Sensitive grants derive approval automatically from policy metadata.
+- Short-lived JWT bearer tokens separate authentication from permission-based authorization.
+- Reviewer identity is derived from verified token claims rather than request data.
 - Unique `event_id` values provide database-enforced idempotency.
 - Human decisions record reviewer identity and justification.
 - Simulated Google Workspace, Slack, Notion, and GitHub adapters are safe by
@@ -94,6 +96,25 @@ python -m uvicorn app.main:app --reload
 
 Open [Swagger UI](http://127.0.0.1:8000/docs).
 
+### Run the approval demo
+
+With the local API running, open a second terminal, activate the same Python
+environment, and run this from the repository root:
+
+```powershell
+python -m scripts.demo_approval
+```
+
+Use `--port 8001` if the local API is listening on port 8001. The demo uses
+the reviewer and auditor credentials from the same environment or `.env` file
+as the API. It prints status codes and audit event names without printing
+credentials or tokens.
+
+Each run creates a new fictional request in the local database and checks that
+anonymous approval returns `401`, auditor approval returns `403`, reviewer
+approval returns `200`, and a repeat decision returns `409`. It also checks
+that the auditor can read the recorded decision. Provisioning is simulated.
+
 ## Quick start: Docker and PostgreSQL
 
 ```powershell
@@ -124,23 +145,50 @@ The request completes through the simulated adapters without human approval.
 
 ## Example: sensitive access
 
-Submit the same shape with `target_role` set to `automation_engineer`. The API
-returns `pending_approval`. Approve it through:
+Submit the same request shape with `target_role` set to
+`automation_engineer`. The API returns `pending_approval`.
 
-```text
-POST /access-requests/{request_id}/decision
+First exchange the reviewer client credentials for a short-lived JWT:
+
+```powershell
+$token = (
+  Invoke-RestMethod `
+    -Method Post `
+    -Uri "http://127.0.0.1:8000/auth/token" `
+    -ContentType "application/x-www-form-urlencoded" `
+    -Body @{
+      grant_type = "client_credentials"
+      client_id = "accessflow-reviewer"
+      client_secret = "local-development-only"
+    }
+).access_token
 ```
 
-```json
-{
-  "decision": "approve",
-  "reviewer": "IT Reviewer",
-  "comments": "Manager and security approval confirmed"
+Send the decision using the bearer token:
+
+```powershell
+$headers = @{
+  Authorization = "Bearer $token"
 }
+
+$body = @{
+  decision = "approve"
+  comments = "Manager and security approval confirmed"
+} | ConvertTo-Json
+
+Invoke-RestMethod `
+  -Method Post `
+  -Uri "http://127.0.0.1:8000/access-requests/<request-id>/decision" `
+  -ContentType "application/json" `
+  -Headers $headers `
+  -Body $body
 ```
 
-The request must include the `X-AccessFlow-Approval-Key` header. Configure its
-value through `ACCESSFLOW_APPROVAL_API_KEY`; never commit the real value.
+AccessFlow derives the reviewer identity from the verified JWT rather than
+trusting a user-supplied `reviewer` field. See
+[`docs/authentication.md`](docs/authentication.md) for the complete security
+model.
+
 
 ## Example: GitHub directory integration
 
@@ -161,6 +209,10 @@ retry, timeout, rate-limit, and error-mapping behaviour.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | Health check |
+| POST | `/auth/token` | Exchange client credentials for a short-lived JWT |
+| GET | `/access-requests/pending` | List pending approvals; requires `pending:read` |
+| POST | `/access-requests/{id}/decision` | Approve or reject access; requires `approval:write` |
+| GET | `/access-requests/{id}/audit` | Read audit history; requires `audit:read` |s
 | POST | `/access-requests` | Validate and submit a request |
 | GET | `/access-requests/pending` | List pending approvals |
 | GET | `/access-requests/{id}` | Read one request and outcome |
@@ -214,6 +266,12 @@ The workflows expect the API hostname `api` when n8n shares its Docker network.
 Change the URL to `host.docker.internal:8000` when n8n runs in a separate local
 container on Windows.
 
+Call the approval webhook with the caller's own `Authorization: Bearer <token>`
+header and a JSON body containing `request_id`, `decision`, and `comments`.
+The workflow forwards the credential to AccessFlow and returns the API status
+and body. Use HTTPS outside a local lab and keep execution data saving disabled
+for this workflow because its input includes a bearer token.
+
 ## Tests
 
 ```powershell
@@ -222,13 +280,11 @@ python -m ruff format --check .
 python -m pytest -q
 ```
 
-The suite covers validation, trust boundaries, RBAC completeness, policy lookup,
-idempotency, approval state transitions, rejection, audit history, offboarding,
-adapters, API behaviour, MCP query validation, GitHub authentication headers,
-pagination, retries, timeouts, rate limits, and mocked external failures.
+The suite covers validation, trust boundaries, RBAC completeness, JWT creation and validation, token expiry, client authentication, permission enforcement, 401 and 403 responses, authenticated approval identity, idempotency, approval state transitions, rejection, audit history, offboarding, adapters, API behaviour, MCP query validation, GitHub authentication headers, pagination, retries, timeouts, rate limits, and mocked external failures.
 
 ## Documentation
 
+- [Authentication and authorization](docs/authentication.md)
 - [Architecture](docs/architecture.md)
 - [RBAC policy](docs/rbac-policy.md)
 - [Security decisions](docs/security.md)

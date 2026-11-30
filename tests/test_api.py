@@ -9,7 +9,10 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.main import app
 
-APPROVAL_HEADERS = {"X-AccessFlow-Approval-Key": "local-development-only"}
+CLIENT_SECRETS = {
+    "accessflow-reviewer": "local-development-only",
+    "accessflow-auditor": "local-auditor-development-only",
+}
 
 
 @pytest.fixture
@@ -31,10 +34,30 @@ def client() -> Generator[TestClient]:
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
+
     with TestClient(app) as test_client:
         yield test_client
+
     app.dependency_overrides.clear()
     Base.metadata.drop_all(engine)
+
+
+def bearer_headers(
+    client: TestClient,
+    client_id: str = "accessflow-reviewer",
+) -> dict[str, str]:
+    token_response = client.post(
+        "/auth/token",
+        data={
+            "grant_type": "client_credentials",
+            "client_id": client_id,
+            "client_secret": CLIENT_SECRETS[client_id],
+        },
+    )
+
+    assert token_response.status_code == 200
+
+    return {"Authorization": (f"Bearer {token_response.json()['access_token']}")}
 
 
 def onboarding_payload(
@@ -53,7 +76,9 @@ def onboarding_payload(
     }
 
 
-def test_non_sensitive_request_completes_automatically(client: TestClient):
+def test_non_sensitive_request_completes_automatically(
+    client: TestClient,
+):
     response = client.post(
         "/access-requests",
         json=onboarding_payload("api-auto-001"),
@@ -66,13 +91,17 @@ def test_non_sensitive_request_completes_automatically(client: TestClient):
     assert accepted["duplicate"] is False
 
     detail = client.get(f"/access-requests/{accepted['request_id']}").json()
+
     assert len(detail["policy"]) == 3
     assert len(detail["execution_results"]) == 3
     assert all(result["status"] == "success" for result in detail["execution_results"])
 
 
-def test_duplicate_event_returns_original_request(client: TestClient):
+def test_duplicate_event_returns_original_request(
+    client: TestClient,
+):
     payload = onboarding_payload("api-duplicate-001")
+
     first = client.post("/access-requests", json=payload)
     second = client.post("/access-requests", json=payload)
 
@@ -93,19 +122,25 @@ def test_sensitive_request_waits_for_approval_then_completes(
         ),
     )
     accepted = response.json()
+    reviewer_headers = bearer_headers(client)
 
     assert accepted["status"] == "pending_approval"
     assert accepted["requires_approval"] is True
 
-    pending = client.get("/access-requests/pending").json()
+    pending_response = client.get(
+        "/access-requests/pending",
+        headers=reviewer_headers,
+    )
+    pending = pending_response.json()
+
+    assert pending_response.status_code == 200
     assert [item["request_id"] for item in pending] == [accepted["request_id"]]
 
     decision = client.post(
         f"/access-requests/{accepted['request_id']}/decision",
-        headers=APPROVAL_HEADERS,
+        headers=reviewer_headers,
         json={
             "decision": "approve",
-            "reviewer": "IT Reviewer",
             "comments": "Business justification confirmed",
         },
     )
@@ -114,9 +149,16 @@ def test_sensitive_request_waits_for_approval_then_completes(
     completed = decision.json()
     assert completed["status"] == "completed"
     assert completed["approval_decision"] == "approve"
+    assert completed["approval_reviewer"] == "accessflow-reviewer"
     assert len(completed["execution_results"]) == 4
 
-    audit = client.get(f"/access-requests/{accepted['request_id']}/audit").json()
+    audit_response = client.get(
+        f"/access-requests/{accepted['request_id']}/audit",
+        headers=reviewer_headers,
+    )
+    audit = audit_response.json()
+
+    assert audit_response.status_code == 200
     assert [event["event_type"] for event in audit] == [
         "request_submitted",
         "policy_evaluated",
@@ -126,7 +168,9 @@ def test_sensitive_request_waits_for_approval_then_completes(
     ]
 
 
-def test_rejected_request_cannot_be_decided_twice(client: TestClient):
+def test_rejected_request_cannot_be_decided_twice(
+    client: TestClient,
+):
     accepted = client.post(
         "/access-requests",
         json=onboarding_payload(
@@ -134,29 +178,32 @@ def test_rejected_request_cannot_be_decided_twice(client: TestClient):
             target_role="finance_analyst",
         ),
     ).json()
+    reviewer_headers = bearer_headers(client)
     decision_body = {
         "decision": "reject",
-        "reviewer": "Security Reviewer",
-        "comments": "Requested role does not match the approved position",
+        "comments": ("Requested role does not match the approved position"),
     }
 
     rejected = client.post(
         f"/access-requests/{accepted['request_id']}/decision",
-        headers=APPROVAL_HEADERS,
+        headers=reviewer_headers,
         json=decision_body,
     )
     repeated = client.post(
         f"/access-requests/{accepted['request_id']}/decision",
-        headers=APPROVAL_HEADERS,
+        headers=reviewer_headers,
         json=decision_body,
     )
 
+    assert rejected.status_code == 200
     assert rejected.json()["status"] == "rejected"
     assert rejected.json()["execution_results"] == []
     assert repeated.status_code == 409
 
 
-def test_approval_decision_requires_authentication(client: TestClient):
+def test_approval_decision_requires_authentication(
+    client: TestClient,
+):
     accepted = client.post(
         "/access-requests",
         json=onboarding_payload(
@@ -169,16 +216,53 @@ def test_approval_decision_requires_authentication(client: TestClient):
         f"/access-requests/{accepted['request_id']}/decision",
         json={
             "decision": "approve",
-            "reviewer": "Untrusted caller",
-            "comments": "Attempt without the approval credential",
+            "comments": "Attempt without a bearer token",
         },
     )
 
     assert response.status_code == 401
-    assert response.json()["detail"] == "Invalid approval credential"
+    assert response.headers["www-authenticate"] == "Bearer"
+    assert response.json()["detail"] == ("A valid bearer access token is required")
 
 
-def test_offboarding_revokes_all_simulated_services(client: TestClient):
+def test_auditor_can_read_audit_but_cannot_approve(
+    client: TestClient,
+):
+    accepted = client.post(
+        "/access-requests",
+        json=onboarding_payload(
+            "api-auditor-001",
+            target_role="automation_engineer",
+        ),
+    ).json()
+    auditor_headers = bearer_headers(
+        client,
+        client_id="accessflow-auditor",
+    )
+
+    forbidden_decision = client.post(
+        f"/access-requests/{accepted['request_id']}/decision",
+        headers=auditor_headers,
+        json={
+            "decision": "approve",
+            "comments": "Auditor must not approve this request",
+        },
+    )
+    audit_response = client.get(
+        f"/access-requests/{accepted['request_id']}/audit",
+        headers=auditor_headers,
+    )
+
+    assert forbidden_decision.status_code == 403
+    assert forbidden_decision.json()["detail"] == (
+        "Permission 'approval:write' is required"
+    )
+    assert audit_response.status_code == 200
+
+
+def test_offboarding_revokes_all_simulated_services(
+    client: TestClient,
+):
     payload = onboarding_payload("api-offboard-001")
     payload.update(
         {
@@ -196,7 +280,9 @@ def test_offboarding_revokes_all_simulated_services(client: TestClient):
     assert {result["operation"] for result in detail["execution_results"]} == {"revoke"}
 
 
-def test_unknown_role_is_rejected_before_policy_evaluation(client: TestClient):
+def test_unknown_role_is_rejected_before_policy_evaluation(
+    client: TestClient,
+):
     response = client.post(
         "/access-requests",
         json=onboarding_payload(
@@ -208,7 +294,9 @@ def test_unknown_role_is_rejected_before_policy_evaluation(client: TestClient):
     assert response.status_code == 422
 
 
-def test_policy_endpoint_is_read_only_and_explains_access(client: TestClient):
+def test_policy_endpoint_is_read_only_and_explains_access(
+    client: TestClient,
+):
     response = client.get("/policies/automation_engineer")
 
     assert response.status_code == 200
@@ -221,11 +309,14 @@ def test_policy_endpoint_is_read_only_and_explains_access(client: TestClient):
     )
 
 
-def test_openapi_schema_documents_the_complete_api(client: TestClient):
+def test_openapi_schema_documents_the_complete_api(
+    client: TestClient,
+):
     response = client.get("/openapi.json")
 
     assert response.status_code == 200
     paths = response.json()["paths"]
+    assert "/auth/token" in paths
     assert "/access-requests" in paths
     assert "/access-requests/{request_id}/decision" in paths
     assert "/access-requests/{request_id}/audit" in paths

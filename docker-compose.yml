@@ -18,6 +18,12 @@ services:
     environment:
       ACCESSFLOW_DATABASE_URL: postgresql+psycopg://accessflow:${POSTGRES_PASSWORD:-local-development-only}@db:5432/accessflow
       ACCESSFLOW_APPROVAL_API_KEY: ${ACCESSFLOW_APPROVAL_API_KEY:-local-development-only}
+      ACCESSFLOW_AUDITOR_API_KEY: ${ACCESSFLOW_AUDITOR_API_KEY:-local-auditor-development-only}
+      ACCESSFLOW_JWT_SIGNING_KEY: ${ACCESSFLOW_JWT_SIGNING_KEY:-local-development-jwt-signing-key-change-me}
+      ACCESSFLOW_JWT_ALGORITHM: ${ACCESSFLOW_JWT_ALGORITHM:-HS256}
+      ACCESSFLOW_JWT_ISSUER: ${ACCESSFLOW_JWT_ISSUER:-accessflow}
+      ACCESSFLOW_JWT_AUDIENCE: ${ACCESSFLOW_JWT_AUDIENCE:-accessflow-api}
+      ACCESSFLOW_JWT_ACCESS_TOKEN_MINUTES: ${ACCESSFLOW_JWT_ACCESS_TOKEN_MINUTES:-15}
       ACCESSFLOW_LOG_LEVEL: ${ACCESSFLOW_LOG_LEVEL:-INFO}
       ACCESSFLOW_GITHUB_API_URL: ${ACCESSFLOW_GITHUB_API_URL:-https://api.github.com}
       ACCESSFLOW_GITHUB_API_VERSION: ${ACCESSFLOW_GITHUB_API_VERSION:-2026-03-10}
@@ -57,7 +63,6 @@ services:
       N8N_PROTOCOL: http
       WEBHOOK_URL: http://localhost:5680/
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-local-development-only-change-me}
-      ACCESSFLOW_APPROVAL_KEY: ${ACCESSFLOW_APPROVAL_API_KEY:-local-development-only}
     depends_on:
       api:
         condition: service_started
